@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>농사일지</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    #cropInput { outline: none; }
+  </style>
+</head>
+<body class="bg-gray-50 p-4">
+  <header class="mb-4 flex items-center justify-between">
+    <h1 class="text-2xl font-bold">📓 농사일지</h1>
+    <nav class="text-sm text-gray-600">로컬 저장됨</nav>
+  </header>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <!-- 달력 -->
+    <section class="bg-white p-4 rounded-xl shadow">
+      <h2 class="text-lg font-semibold mb-2">날짜 선택</h2>
+      <input type="date" id="datePicker" class="border rounded p-2 w-full" />
+      <p class="text-xs text-gray-500 mt-2">날짜를 선택하고 오른쪽에 기록을 추가하세요.</p>
+    </section>
+
+    <!-- 기록 폼 -->
+    <section class="bg-white p-4 rounded-xl shadow">
+      <h2 class="text-lg font-semibold mb-3">기록 작성</h2>
+      <form id="logForm" class="space-y-3">
+        <div>
+          <label class="block mb-1 text-sm">작업 유형</label>
+          <select id="taskType" class="border rounded p-2 w-full">
+            <option>파종</option>
+            <option>물주기</option>
+            <option>비료주기</option>
+            <option>잡초제거</option>
+            <option>전정/적심</option>
+            <option>지주/유인</option>
+            <option>병해충 관리</option>
+            <option>수확</option>
+            <option>기타</option>
+          </select>
+        </div>
+
+        <!-- 작성자 -->
+        <div>
+          <label class="block mb-1 text-sm">작성자</label>
+          <input id="author" type="text" class="border rounded p-2 w-full" placeholder="예: 길리, 스태프A" list="authorList" />
+          <datalist id="authorList"></datalist>
+        </div>
+
+        <!-- 작물 태그 -->
+        <div>
+          <label class="block mb-1 text-sm">작물 <span class="text-xs text-gray-400">(엔터로 추가)</span></label>
+          <div id="cropTagBox" class="border rounded p-2 w-full flex flex-wrap gap-2">
+            <input id="cropInput" type="text" class="flex-1 min-w-[120px] outline-none" placeholder="예: 토마토, 바질, 상추" list="cropList" />
+            <datalist id="cropList">
+              <option>토마토</option><option>방울토마토</option><option>고추</option><option>오이</option>
+              <option>가지</option><option>상추</option><option>시금치</option><option>바질</option>
+              <option>고수</option><option>파슬리</option><option>루꼴라</option><option>브로콜리</option>
+              <option>수박</option><option>참외</option><option>옥수수</option><option>감자</option>
+            </datalist>
+          </div>
+        </div>
+
+        <div>
+          <label class="flex items-center gap-2">
+            <input type="checkbox" id="isDone" />
+            <span>작업 완료</span>
+          </label>
+        </div>
+
+        <div>
+          <label class="block mb-1 text-sm">메모</label>
+          <textarea id="note" class="border rounded p-2 w-full" rows="3" placeholder="상세 내용, 수치, 날씨 등"></textarea>
+        </div>
+
+        <!-- 사진 업로드 & 저장 버튼 -->
+        <div>
+          <label class="block mb-1 text-sm">사진</label>
+          <div class="flex items-center gap-2">
+            <input type="file" id="photo" accept="image/*" class="flex-1" />
+            <button id="saveImageBtn" type="button" class="shrink-0 bg-sky-600 text-white px-3 py-2 rounded">이미지 저장</button>
+            <button id="clearImageBtn" type="button" class="shrink-0 bg-gray-200 text-gray-700 px-3 py-2 rounded">지우기</button>
+          </div>
+          <p id="imageStatus" class="text-xs text-gray-500 mt-1">이미지 미저장</p>
+          <img id="preview" class="mt-2 hidden max-h-48 rounded object-cover border" alt="미리보기" />
+        </div>
+
+        <div class="flex gap-2">
+          <button type="submit" class="bg-green-600 text-white px-4 py-2 rounded">기록 저장</button>
+          <button id="resetFormBtn" type="button" class="bg-gray-100 text-gray-700 px-4 py-2 rounded">폼 초기화</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <!-- 기록 리스트 -->
+  <section class="mt-6 bg-white p-4 rounded-xl shadow">
+    <div class="flex items-center justify-between mb-2">
+      <h2 class="text-lg font-semibold">기록 목록</h2>
+      <div class="flex items-center gap-2 text-sm">
+        <label class="text-gray-600">날짜 필터</label>
+        <input type="date" id="filterDate" class="border rounded p-1"/>
+        <button id="clearFilterBtn" class="px-2 py-1 rounded bg-gray-100">전체 보기</button>
+      </div>
+    </div>
+    <div id="logList" class="space-y-3"></div>
+  </section>
+
+  <template id="tagTpl">
+    <span class="tag inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 px-2 py-1 rounded-full text-xs">
+      <span class="label"></span>
+      <button type="button" class="remove text-emerald-700/70 hover:text-emerald-900">✕</button>
+    </span>
+  </template>
+
+  <script>
+    // ====== 상태 ======
+    const LS_KEY = 'farmLogs_v2';
+    let logs = JSON.parse(localStorage.getItem(LS_KEY) || '[]');
+
+    // 이미지 상태
+    let photoData = null;
+
+    // DOM
+    const form = document.getElementById('logForm');
+    const datePicker = document.getElementById('datePicker');
+    const taskType = document.getElementById('taskType');
+    const author = document.getElementById('author');
+    const isDone = document.getElementById('isDone');
+    const note = document.getElementById('note');
+
+    const cropInput = document.getElementById('cropInput');
+    const cropTagBox = document.getElementById('cropTagBox');
+
+    const photo = document.getElementById('photo');
+    const saveImageBtn = document.getElementById('saveImageBtn');
+    const clearImageBtn = document.getElementById('clearImageBtn');
+    const imageStatus = document.getElementById('imageStatus');
+    const preview = document.getElementById('preview');
+
+    const logList = document.getElementById('logList');
+    const filterDate = document.getElementById('filterDate');
+    const clearFilterBtn = document.getElementById('clearFilterBtn');
+    const resetFormBtn = document.getElementById('resetFormBtn');
+
+    // ====== 유틸 ======
+    function saveLS() { localStorage.setItem(LS_KEY, JSON.stringify(logs)); }
+
+    function el(tag, cls, text) {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text) n.textContent = text;
+      return n;
+    }
+
+    function formatCrops(crops) { return (crops || []).join(', '); }
+
+    // 이미지 파일을 dataURL로 읽기 + 리사이즈(너비 1600px 제한)
+    function readImageAsDataURL(file) {
+      return new Promise((resolve, reject) => {
+        if (!file) return resolve(null);
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const MAX_W = 1600;
+            const scale = Math.min(1, MAX_W / img.width);
+            const w = Math.round(img.width * scale);
+            const h = Math.round(img.height * scale);
+            const canvas = document.createElement('canvas');
+            canvas.width = w; canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            const dataURL = canvas.toDataURL('image/jpeg', 0.85);
+            resolve(dataURL);
+          };
+          img.onerror = () => resolve(reader.result);
+          img.src = reader.result;
+        };
+        reader.onerror = () => reject(new Error('이미지를 읽을 수 없습니다.'));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // ====== 작물 태그 ======
+    function addCropTag(name) {
+      const v = (name || '').trim();
+      if (!v) return;
+      const exists = [...cropTagBox.querySelectorAll('.tag .label')].some(l => l.textContent === v);
+      if (exists) { cropInput.value = ''; return; }
+
+      const tpl = document.getElementById('tagTpl');
+      const node = tpl.content.firstElementChild.cloneNode(true);
+      node.querySelector('.label').textContent = v;
+      node.querySelector('.remove').addEventListener('click', () => node.remove());
+      cropTagBox.insertBefore(node, cropInput);
+      cropInput.value = '';
+    }
+
+    cropInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addCropTag(cropInput.value);
+      }
+      if (e.key === 'Backspace' && !cropInput.value) {
+        const tags = cropTagBox.querySelectorAll('.tag');
+        if (tags.length) tags[tags.length - 1].remove();
+      }
+    });
+
+    // ====== 이미지 저장/지우기 ======
+    saveImageBtn.addEventListener('click', async () => {
+      try {
+        photoData = await readImageAsDataURL(photo.files && photo.files[0]);
+        if (photoData) {
+          preview.src = photoData;
+          preview.classList.remove('hidden');
+          imageStatus.textContent = '이미지 저장됨';
+          imageStatus.className = 'text-xs text-emerald-600 mt-1';
+        } else {
+          preview.classList.add('hidden');
+          imageStatus.textContent = '이미지 없음';
+          imageStatus.className = 'text-xs text-gray-500 mt-1';
+        }
+      } catch (err) {
+        alert('이미지 저장 중 오류가 발생했습니다.');
+        console.error(err);
+      }
+    });
+
+    clearImageBtn.addEventListener('click', () => {
+      photo.value = '';
+      photoData = null;
+      preview.classList.add('hidden');
+      imageStatus.textContent = '이미지 미저장';
+      imageStatus.className = 'text-xs text-gray-500 mt-1';
+    });
+
+    // ====== 작성자 목록(datalist) 구성 ======
+    function buildAuthorList() {
+      const set = new Set(logs.map(l => (l.author || '').trim()).filter(Boolean));
+      const dl = document.getElementById('authorList');
+      if (!dl) return;
+      dl.innerHTML = Array.from(set).map(a => `<option>${a}</option>`).join('');
+    }
+
+    // ====== 렌더링 ======
+    function renderLogs() {
+      const fDate = filterDate.value || null;
+      logList.innerHTML = '';
+
+      const sorted = [...logs].sort((a, b) => (a.date < b.date ? 1 : -1));
+      const filtered = fDate ? sorted.filter(l => l.date === fDate) : sorted;
+
+      if (!filtered.length) {
+        logList.appendChild(el('p', 'text-sm text-gray-500', '기록이 없습니다.'));
+        return;
+      }
+
+      filtered.forEach((log) => {
+        const card = el('div', 'border p-3 rounded');
+        const top = el('div', 'flex flex-wrap items-center justify-between gap-2');
+        const title = el('div', 'font-semibold');
+        title.textContent = `${log.date} · ${log.task}${log.author ? ` · ${log.author}` : ''}`;
+        const status = el('span', `text-sm ${log.done ? 'text-green-600' : 'text-red-500'}`, log.done ? '완료' : '미완료');
+        top.append(title, status);
+
+        const crops = el('p', 'mt-1 text-sm text-emerald-700');
+        crops.textContent = log.crops && log.crops.length ? `작물: ${formatCrops(log.crops)}` : '작물: (미입력)';
+
+        const memo = el('p', 'mt-1 text-sm');
+        memo.textContent = log.note || '';
+
+        card.append(top, crops, memo);
+
+        if (log.photo) {
+          const img = new Image();
+          img.src = log.photo;
+          img.alt = '기록 이미지';
+          img.className = 'mt-2 max-h-40 object-cover rounded border';
+          card.appendChild(img);
+        }
+
+        const del = el('button', 'mt-2 text-xs text-gray-500 hover:text-red-600', '삭제');
+        del.addEventListener('click', () => {
+          const i = logs.findIndex(l => l.id === log.id);
+          if (i > -1) {
+            logs.splice(i, 1);
+            saveLS();
+            renderLogs();
+            buildAuthorList();
+          }
+        });
+        card.appendChild(del);
+
+        logList.appendChild(card);
+      });
+    }
+
+    // ====== 초기 날짜 기본값 ======
+    function todayStr() {
+      const z = (n) => String(n).padStart(2, '0');
+      const d = new Date();
+      return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`;
+    }
+    if (!datePicker.value) datePicker.value = todayStr();
+
+    // ====== 제출 ======
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!datePicker.value) return alert('날짜를 선택해주세요.');
+
+      // 작물 태그 수집
+      const cropTags = [...cropTagBox.querySelectorAll('.tag .label')].map(n => n.textContent);
+
+      // 사용자가 파일 선택만 하고 [이미지 저장]을 안 누른 경우 자동 변환 시도
+      if (!photoData && photo.files && photo.files[0]) {
+        try { photoData = await readImageAsDataURL(photo.files[0]); } catch {}
+      }
+
+      const log = {
+        id: Date.now(),
+        date: datePicker.value,
+        task: taskType.value,
+        author: (author.value || '').trim(),
+        done: isDone.checked,
+        note: note.value.trim(),
+        crops: cropTags,
+        photo: photoData || null,
+      };
+
+      logs.push(log);
+      if (log.author) { localStorage.setItem('lastAuthor', log.author); }
+      saveLS();
+      renderLogs();
+      buildAuthorList();
+
+      // 폼 리셋
+      form.reset();
+      [...cropTagBox.querySelectorAll('.tag')].forEach(t => t.remove());
+      photoData = null; preview.classList.add('hidden');
+      imageStatus.textContent = '이미지 미저장';
+      imageStatus.className = 'text-xs text-gray-500 mt-1';
+      datePicker.value = datePicker.value || todayStr();
+      // 작성자 프리필 복원
+      try { author.value = localStorage.getItem('lastAuthor') || ''; } catch(_) {}
+    });
+
+    // ====== 필터 & 리셋 ======
+    filterDate.addEventListener('change', renderLogs);
+    clearFilterBtn.addEventListener('click', () => { filterDate.value = ''; renderLogs(); });
+
+    resetFormBtn.addEventListener('click', () => {
+      form.reset();
+      [...cropTagBox.querySelectorAll('.tag')].forEach(t => t.remove());
+      photo.value = ''; photoData = null; preview.classList.add('hidden');
+      imageStatus.textContent = '이미지 미저장';
+      imageStatus.className = 'text-xs text-gray-500 mt-1';
+      datePicker.value = datePicker.value || todayStr();
+      try { author.value = localStorage.getItem('lastAuthor') || ''; } catch(_) {}
+    });
+
+    // 초기 렌더
+    try { author.value = localStorage.getItem('lastAuthor') || ''; } catch(_) {}
+    renderLogs();
+    buildAuthorList();
+  </script>
+</body>
+</html>
